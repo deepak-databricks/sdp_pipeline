@@ -1,0 +1,17 @@
+# CI checks job (used by the GitHub PR workflow against stg): tag tables, then enforce the
+# runtime documentation / ownership standard (TC-4.1). Fails -> PR check fails -> merge blocked.
+resources:
+  jobs:
+    ci_checks:
+      name: "tjx-pov | CI checks (governance tags + standards) [${bundle.target}]"
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: env, default: "${bundle.target}"}
+        - {name: owner_team, default: "${var.owner_team}"}
+        - {name: custodian, default: "${var.custodian}"}
+      tasks:
+        - task_key: apply_governance_tags
+          sql_task: {warehouse_id: "${var.warehouse_id}", file: {path: ../src/ops/apply_governance.sql}}
+        - task_key: standards_check
+          depends_on: [{task_key: apply_governance_tags}]
+          sql_task: {warehouse_id: "${var.warehouse_id}", file: {path: ../src/ops/standards_check.sql}}

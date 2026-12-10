@@ -1,0 +1,97 @@
+# TC-4.3 PR-based promotion + TC-4.1 enforced standards.
+# On every pull request to main:
+#   1. static standards gate (comments / owner / custodian / >=1 test)   - no workspace needed, ~10 s
+#   2. custodian must be a real, active workspace user                    - SCIM lookup
+#   3. bundle validate + deploy to STAGING (tjx_stg_* schemas)
+#   4. "slim CI": refresh ONLY the changed tables + everything downstream (refresh_selection)
+#   5. runtime standards check on staging
+#   6. results posted back to the PR as a comment
+# Make "pr-checks" a required status check in branch protection -> failing PRs cannot merge.
+# Auth: OAuth M2M service principal (secrets DATABRICKS_HOST / DATABRICKS_CLIENT_ID / DATABRICKS_CLIENT_SECRET).
+name: pr-checks
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: stg-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+  DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+  CATALOG: ${{ vars.TJX_CATALOG || 'akashjaiswal' }}
+
+jobs:
+  pr-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - uses: databricks/setup-cli@main
+
+      - name: 1. Static standards gate (TC-4.1 / TC-3.1)
+        run: python3 ci/check_standards.py | tee standards.txt
+
+      - name: 2. Custodians are real workspace users (TC-4.1 step 6)
+        run: |
+          for c in $(python3 ci/check_standards.py --print-custodians); do
+            n=$(databricks users list --filter "userName eq '$c'" -o json | python3 -c "import json,sys;print(len([u for u in json.load(sys.stdin) if u.get('active', True)]))")
+            if [ "$n" = "0" ]; then echo "::error::custodian '$c' is not an active workspace user"; exit 1; fi
+            echo "custodian $c OK"
+          done
+
+      - name: 3. Validate + deploy to staging
+        run: |
+          databricks bundle validate -t stg
+          databricks bundle deploy -t stg --var catalog=$CATALOG
+
+      - name: 4. Slim CI - refresh only changed tables + downstream (TC-4.3)
+        id: slim
+        run: |
+          CHANGED=$(git diff --name-only origin/${{ github.base_ref }}...HEAD)
+          echo "$CHANGED"
+          SEL=$(python3 ci/changed_tables.py --catalog $CATALOG --env stg $CHANGED)
+          echo "selection=$SEL" >> $GITHUB_OUTPUT
+          PID=$(databricks bundle summary -t stg -o json | python3 -c "import json,sys;print(json.load(sys.stdin)['resources']['pipelines']['native']['id'])")
+          if [ "$SEL" = "[]" ]; then
+            echo "No pipeline SQL changed - validate-only update"
+            BODY='{"validate_only": true}'
+          else
+            BODY="{\"refresh_selection\": $SEL}"
+          fi
+          if [ -n "$BODY" ]; then
+            START=$(date +%s)
+            U=$(databricks api post /api/2.0/pipelines/$PID/updates --json "$BODY" | python3 -c "import json,sys;print(json.load(sys.stdin)['update_id'])")
+            while true; do
+              S=$(databricks api get /api/2.0/pipelines/$PID/updates/$U | python3 -c "import json,sys;print(json.load(sys.stdin)['update']['state'])")
+              case $S in COMPLETED|FAILED|CANCELED) break;; esac; sleep 15
+            done
+            echo "state=$S seconds=$(( $(date +%s)-START ))" | tee slim.txt
+            [ "$S" = "COMPLETED" ] || { echo "::error::staging pipeline update $U $S"; exit 1; }
+          fi
+
+      - name: 5. Runtime standards check on staging
+        run: databricks bundle run ci_checks -t stg
+
+      - name: 6. Comment results on the PR
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const read = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '(not run)';
+            const body = [
+              `### TJX Lakeflow PoV - PR checks: **${{ job.status }}**`,
+              `**Standards gate**\n\`\`\`\n${read('standards.txt')}\n\`\`\``,
+              `**Slim CI selection (changed + downstream tables)**\n\`${{ steps.slim.outputs.selection }}\``,
+              `**Staging refresh**\n\`\`\`\n${read('slim.txt')}\n\`\`\``,
+            ].join('\n\n');
+            await github.rest.issues.createComment({owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body});

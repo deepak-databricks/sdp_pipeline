@@ -1,0 +1,58 @@
+# Orchestration: freshness gate -> pipeline -> governance tags -> standards check, plus ops views (always).
+# File-arrival trigger: the job starts as soon as a new POS file lands (paused automatically in dev mode).
+resources:
+  jobs:
+    native_run:
+      name: "tjx-pov | run (freshness gate -> pipeline) [${bundle.target}]"
+      description: "TC-1.1/1.2: stale critical sources stop the run before any pipeline compute is spent."
+      max_concurrent_runs: 1
+      queue: {enabled: true}
+      trigger:
+        pause_status: PAUSED
+        file_arrival:
+          url: /Volumes/${var.catalog}/tjx_${bundle.target}_landing/raw/sales/
+          min_time_between_triggers_seconds: 300
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: env, default: "${bundle.target}"}
+        - {name: sla_override_minutes, default: ""}
+        - {name: full_refresh, default: "false"}
+        - {name: owner_team, default: "${var.owner_team}"}
+        - {name: custodian, default: "${var.custodian}"}
+      email_notifications:
+        on_failure: ["${var.notification_email}"]
+      tasks:
+        - task_key: freshness_gate
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file: {path: ../src/ops/freshness_gate.sql}
+            parameters:
+              job_run_id: "{{job.run_id}}"
+        - task_key: medallion_pipeline
+          depends_on: [{task_key: freshness_gate}]
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.native.id}
+        - task_key: apply_governance_tags
+          depends_on: [{task_key: medallion_pipeline}]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file: {path: ../src/ops/apply_governance.sql}
+        - task_key: standards_check
+          depends_on: [{task_key: apply_governance_tags}]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file: {path: ../src/ops/standards_check.sql}
+        # Ops views run after EVERY run - including failed ones - so the dashboard and the
+        # ServiceNow incident view always reflect the latest outcome (TC-1.4).
+        - task_key: observability_views
+          depends_on: [{task_key: medallion_pipeline}]
+          run_if: ALL_DONE
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file: {path: ../src/ops/observability_views.sql}
+        - task_key: servicenow_incident_view
+          depends_on: [{task_key: observability_views}]
+          run_if: ALL_DONE
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file: {path: ../src/ops/servicenow_payload.sql}

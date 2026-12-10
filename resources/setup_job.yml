@@ -1,0 +1,50 @@
+# Setup + demo-scenario job. Each task is a plain .sql file run on a serverless SQL warehouse.
+# Run once per environment:   databricks bundle run setup -t <env>
+# Demo scenarios are separate jobs so they can be triggered on demand (see docs/TEST_CASES.md).
+resources:
+  jobs:
+    setup:
+      name: "tjx-pov | 00 setup (schemas + baseline CSV data) [${bundle.target}]"
+      description: "Creates schemas/volume/ops tables and writes 14 days of synthetic TJX CSV feeds."
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: env, default: "${bundle.target}"}
+        - {name: days, default: "14"}
+        - {name: rows_per_day, default: "200000"}
+      tasks:
+        - task_key: create_schemas
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file: {path: ../src/setup/00_create_schemas.sql}
+        - task_key: generate_baseline_csv
+          depends_on: [{task_key: create_schemas}]
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file: {path: ../src/setup/10_generate_baseline.sql}
+
+    scenario_append_10k:
+      name: "tjx-pov | scenario TC-3.2 append 10k rows [${bundle.target}]"
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: env, default: "${bundle.target}"}
+      tasks:
+        - task_key: append_10k
+          sql_task: {warehouse_id: "${var.warehouse_id}", file: {path: ../src/setup/20_append_10k.sql}}
+
+    scenario_eu_flash_anomaly:
+      name: "tjx-pov | scenario TC-2.2 EU FLASH anomaly [${bundle.target}]"
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: env, default: "${bundle.target}"}
+      tasks:
+        - task_key: inject_eu_flash_anomaly
+          sql_task: {warehouse_id: "${var.warehouse_id}", file: {path: ../src/setup/30_inject_eu_flash_anomaly.sql}}
+
+    scenario_store_changes:
+      name: "tjx-pov | scenario SCD2 + TC-4.2 store master changes [${bundle.target}]"
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: env, default: "${bundle.target}"}
+      tasks:
+        - task_key: store_master_changes
+          sql_task: {warehouse_id: "${var.warehouse_id}", file: {path: ../src/setup/40_store_master_changes.sql}}

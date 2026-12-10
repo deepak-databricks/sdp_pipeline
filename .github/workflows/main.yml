@@ -1,0 +1,35 @@
+# Merge to main -> promote to PRODUCTION (TC-4.3 / TC-4.4).
+# Only this workflow (service principal) can deploy prd; developers have CAN_VIEW on prd jobs.
+name: promote-prd
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prd
+  cancel-in-progress: false
+
+env:
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+  DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+  CATALOG: ${{ vars.TJX_CATALOG || 'akashjaiswal' }}
+
+jobs:
+  deploy-prd:
+    runs-on: ubuntu-latest
+    environment: production        # optional GitHub environment approval gate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - uses: databricks/setup-cli@main
+      - run: python3 ci/check_standards.py
+      - run: databricks bundle validate -t prd
+      - run: databricks bundle deploy -t prd --var catalog=$CATALOG
+      - name: Run production pipeline (freshness gate -> pipeline -> governance)
+        run: databricks bundle run native_run -t prd

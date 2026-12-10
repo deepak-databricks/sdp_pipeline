@@ -1,0 +1,10 @@
+# TC-1.4 Ops dashboard (AI/BI). Dataset queries use unqualified view names; the bundle points them at
+# <catalog>.tjx_<env>_ops so the same file works in every environment / customer workspace.
+resources:
+  dashboards:
+    pipeline_ops:
+      display_name: "TJX PoV - Pipeline Operations [${bundle.target}]"
+      file_path: ../dashboards/tjx_pipeline_ops.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: tjx_${bundle.target}_ops

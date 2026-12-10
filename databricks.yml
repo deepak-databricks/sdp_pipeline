@@ -1,0 +1,81 @@
+# =============================================================================
+# TJX Lakeflow PoV  -  Declarative Automation Bundle (DAB)
+# Native Lakeflow Spark Declarative Pipelines (SQL only), three environments:
+#   dev  = per-developer sandbox (development mode, triggers paused)
+#   stg  = CI / PR validation target
+#   prd  = production simulation, runs as a service principal
+# Customer install: edit the `variables` defaults below (or pass --var) - see docs/SETUP_AND_RUN_GUIDE.md.
+# =============================================================================
+bundle:
+  name: tjx_lakeflow_pov_native
+
+include:
+  - resources/*.yml
+
+sync:
+  exclude:
+    - scratch/**
+    - evidence/**
+    - docs/**
+
+variables:
+  catalog:
+    description: Unity Catalog catalog that hosts all PoV schemas (must already exist).
+    default: akashjaiswal
+  warehouse_id:
+    description: Serverless SQL warehouse used by SQL tasks (setup, freshness gate, governance, reports).
+    default: 148ccb90800933a1
+  notification_email:
+    description: Who gets job failure / freshness alerts.
+    default: akash.jaiswal@databricks.com
+  owner_team:
+    description: Default data owner written into table properties / tags.
+    default: EDA Data Engineering
+  custodian:
+    description: Accountable data custodian (a real workspace user - validated by CI, TC-4.1).
+    default: akash.jaiswal@databricks.com
+  developers_group:
+    description: Workspace/account group of PoV developers (TC-4.4).
+    default: tjx_pov_developers
+  operations_group:
+    description: Group of operations engineers (run prod, no code edit) (TC-4.4).
+    default: tjx_pov_operations
+  readers_group:
+    description: Read-only stakeholders (TC-4.4).
+    default: tjx_pov_readers
+
+targets:
+  dev:
+    mode: development
+    default: true
+    # workspace host comes from your CLI profile (DATABRICKS_CONFIG_PROFILE / -p) or DATABRICKS_HOST.
+    # Optionally pin it:   workspace: {host: https://<your-workspace-host>}
+
+  stg:
+    mode: production
+    workspace:
+      # deploy into the deploying identity's own folder (the CI service principal), NOT /Workspace/Shared,
+      # so developers cannot edit production code in the workspace (TC-4.4)
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    permissions:
+      - group_name: ${var.developers_group}
+        level: CAN_VIEW
+      - group_name: ${var.operations_group}
+        level: CAN_RUN
+
+  prd:
+    mode: production
+    workspace:
+      # deploy into the deploying identity's own folder (the CI service principal), NOT /Workspace/Shared,
+      # so developers cannot edit production code in the workspace (TC-4.4)
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    # Production runs as a service principal (TC-4.4). Set to the SP application id.
+    # run_as:
+    #   service_principal_name: <prd-service-principal-application-id>
+    permissions:
+      - group_name: ${var.developers_group}
+        level: CAN_VIEW
+      - group_name: ${var.operations_group}
+        level: CAN_RUN
+      - group_name: ${var.readers_group}
+        level: CAN_VIEW

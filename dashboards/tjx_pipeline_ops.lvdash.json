@@ -1,0 +1,976 @@
+{
+  "datasets": [
+    {
+      "name": "runs",
+      "displayName": "Pipeline runs",
+      "queryLines": [
+        "SELECT pipeline_option, pipeline_name, update_id, started_at, ended_at, duration_s, final_state, full_refresh, cause FROM v_pipeline_runs"
+      ]
+    },
+    {
+      "name": "tables",
+      "displayName": "Table runs",
+      "queryLines": [
+        "SELECT pipeline_option, update_id, regexp_extract(table_name, '([^.]+\\\\.[^.]+)$', 1) AS table_name, started_at, duration_s, final_status, rows_written, refresh_technique, error_message FROM v_table_runs WHERE table_name NOT LIKE '%_ops.%'"
+      ]
+    },
+    {
+      "name": "dq",
+      "displayName": "Data quality",
+      "queryLines": [
+        "SELECT pipeline_option, timestamp, regexp_extract(table_name, '([^.]+)$', 1) AS table_name, expectation, passed_records, failed_records, pass_rate_pct FROM v_data_quality"
+      ]
+    },
+    {
+      "name": "fails",
+      "displayName": "Failures (ServiceNow)",
+      "queryLines": [
+        "SELECT failed_at, pipeline_option, failed_table, error_class, error_message, servicenow_payload FROM v_servicenow_incidents"
+      ]
+    },
+    {
+      "name": "fresh",
+      "displayName": "Source freshness",
+      "queryLines": [
+        "SELECT checked_at, job_run_id, source_name, last_file_arrival, minutes_since_last, sla_minutes, status, is_critical FROM source_freshness_log"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "ops",
+      "displayName": "Pipeline operations",
+      "layout": [
+        {
+          "widget": {
+            "name": "t1",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# TJX PoV - Pipeline Operations\nRun health, table execution times and failures for **both** build options, straight from the Unity Catalog event logs (no Talend / code access needed)."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f1",
+            "queries": [
+              {
+                "name": "q_runs",
+                "query": {
+                  "datasetName": "runs",
+                  "fields": [
+                    {
+                      "name": "started_at",
+                      "expression": "`started_at`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_tables",
+                "query": {
+                  "datasetName": "tables",
+                  "fields": [
+                    {
+                      "name": "started_at",
+                      "expression": "`started_at`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_fails",
+                "query": {
+                  "datasetName": "fails",
+                  "fields": [
+                    {
+                      "name": "failed_at",
+                      "expression": "`failed_at`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-date-range-picker",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "started_at",
+                    "queryName": "q_runs"
+                  },
+                  {
+                    "fieldName": "started_at",
+                    "queryName": "q_tables"
+                  },
+                  {
+                    "fieldName": "failed_at",
+                    "queryName": "q_fails"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Run date range"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "c1",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "runs",
+                  "fields": [
+                    {
+                      "name": "v",
+                      "expression": "COUNT(`update_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "v",
+                  "displayName": "Pipeline runs"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Pipeline runs"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c2",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "runs",
+                  "fields": [
+                    {
+                      "name": "v",
+                      "expression": "SUM(CASE WHEN `final_state`='FAILED' THEN 1 ELSE 0 END)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "v",
+                  "displayName": "Failed runs"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Failed runs"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 3,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c3",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "fails",
+                  "fields": [
+                    {
+                      "name": "v",
+                      "expression": "COUNT(`failed_table`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "v",
+                  "displayName": "Failed table events"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Failed table events"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 3,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "l1",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "runs",
+                  "fields": [
+                    {
+                      "name": "t",
+                      "expression": "DATE_TRUNC(\"HOUR\", `started_at`)"
+                    },
+                    {
+                      "name": "duration_s",
+                      "expression": "AVG(`duration_s`)"
+                    },
+                    {
+                      "name": "pipeline_option",
+                      "expression": "`pipeline_option`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "t",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "run hour"
+                },
+                "y": {
+                  "fieldName": "duration_s",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "avg duration (s)"
+                },
+                "color": {
+                  "fieldName": "pipeline_option",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "pipeline_option"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Run duration trend (s) by option"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "b1",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "tables",
+                  "fields": [
+                    {
+                      "name": "table_name",
+                      "expression": "`table_name`"
+                    },
+                    {
+                      "name": "avg_s",
+                      "expression": "AVG(`duration_s`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "y": {
+                  "fieldName": "table_name",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "table_name"
+                },
+                "x": {
+                  "fieldName": "avg_s",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "avg_s"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Average execution time per table (s) - bottlenecks"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "tb1",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "runs",
+                  "fields": [
+                    {
+                      "name": "started_at",
+                      "expression": "`started_at`"
+                    },
+                    {
+                      "name": "pipeline_option",
+                      "expression": "`pipeline_option`"
+                    },
+                    {
+                      "name": "final_state",
+                      "expression": "`final_state`"
+                    },
+                    {
+                      "name": "full_refresh",
+                      "expression": "`full_refresh`"
+                    },
+                    {
+                      "name": "duration_s",
+                      "expression": "`duration_s`"
+                    },
+                    {
+                      "name": "cause",
+                      "expression": "`cause`"
+                    },
+                    {
+                      "name": "update_id",
+                      "expression": "`update_id`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "started_at",
+                    "displayName": "started_at"
+                  },
+                  {
+                    "fieldName": "pipeline_option",
+                    "displayName": "pipeline_option"
+                  },
+                  {
+                    "fieldName": "final_state",
+                    "displayName": "final_state"
+                  },
+                  {
+                    "fieldName": "full_refresh",
+                    "displayName": "full_refresh"
+                  },
+                  {
+                    "fieldName": "duration_s",
+                    "displayName": "duration_s"
+                  },
+                  {
+                    "fieldName": "cause",
+                    "displayName": "cause"
+                  },
+                  {
+                    "fieldName": "update_id",
+                    "displayName": "update_id"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Run history"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "tb2",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "fails",
+                  "fields": [
+                    {
+                      "name": "failed_at",
+                      "expression": "`failed_at`"
+                    },
+                    {
+                      "name": "pipeline_option",
+                      "expression": "`pipeline_option`"
+                    },
+                    {
+                      "name": "failed_table",
+                      "expression": "`failed_table`"
+                    },
+                    {
+                      "name": "error_class",
+                      "expression": "`error_class`"
+                    },
+                    {
+                      "name": "error_message",
+                      "expression": "`error_message`"
+                    },
+                    {
+                      "name": "servicenow_payload",
+                      "expression": "`servicenow_payload`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "failed_at",
+                    "displayName": "failed_at"
+                  },
+                  {
+                    "fieldName": "pipeline_option",
+                    "displayName": "pipeline_option"
+                  },
+                  {
+                    "fieldName": "failed_table",
+                    "displayName": "failed_table"
+                  },
+                  {
+                    "fieldName": "error_class",
+                    "displayName": "error_class"
+                  },
+                  {
+                    "fieldName": "error_message",
+                    "displayName": "error_message"
+                  },
+                  {
+                    "fieldName": "servicenow_payload",
+                    "displayName": "servicenow_payload"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Failures - root-cause table + ServiceNow payload"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 23,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "tb3",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "tables",
+                  "fields": [
+                    {
+                      "name": "started_at",
+                      "expression": "`started_at`"
+                    },
+                    {
+                      "name": "pipeline_option",
+                      "expression": "`pipeline_option`"
+                    },
+                    {
+                      "name": "table_name",
+                      "expression": "`table_name`"
+                    },
+                    {
+                      "name": "final_status",
+                      "expression": "`final_status`"
+                    },
+                    {
+                      "name": "duration_s",
+                      "expression": "`duration_s`"
+                    },
+                    {
+                      "name": "rows_written",
+                      "expression": "`rows_written`"
+                    },
+                    {
+                      "name": "refresh_technique",
+                      "expression": "`refresh_technique`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "started_at",
+                    "displayName": "started_at"
+                  },
+                  {
+                    "fieldName": "pipeline_option",
+                    "displayName": "pipeline_option"
+                  },
+                  {
+                    "fieldName": "table_name",
+                    "displayName": "table_name"
+                  },
+                  {
+                    "fieldName": "final_status",
+                    "displayName": "final_status"
+                  },
+                  {
+                    "fieldName": "duration_s",
+                    "displayName": "duration_s"
+                  },
+                  {
+                    "fieldName": "rows_written",
+                    "displayName": "rows_written"
+                  },
+                  {
+                    "fieldName": "refresh_technique",
+                    "displayName": "refresh_technique"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Table-level runs (incremental vs full recompute)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 29,
+            "width": 6,
+            "height": 7
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "name": "dq",
+      "displayName": "Data quality & freshness",
+      "layout": [
+        {
+          "widget": {
+            "name": "t2",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Data quality & source freshness\nEvery expectation (Bronze / Silver / Gold) with passed and failed record counts, plus every freshness-gate evaluation."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f2",
+            "queries": [
+              {
+                "name": "q_dq",
+                "query": {
+                  "datasetName": "dq",
+                  "fields": [
+                    {
+                      "name": "timestamp",
+                      "expression": "`timestamp`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_fresh",
+                "query": {
+                  "datasetName": "fresh",
+                  "fields": [
+                    {
+                      "name": "checked_at",
+                      "expression": "`checked_at`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-date-range-picker",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "timestamp",
+                    "queryName": "q_dq"
+                  },
+                  {
+                    "fieldName": "checked_at",
+                    "queryName": "q_fresh"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Date range"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "b2",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "dq",
+                  "fields": [
+                    {
+                      "name": "expectation",
+                      "expression": "`expectation`"
+                    },
+                    {
+                      "name": "failed",
+                      "expression": "SUM(`failed_records`)"
+                    },
+                    {
+                      "name": "pipeline_option",
+                      "expression": "`pipeline_option`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "expectation",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "expectation"
+                },
+                "y": {
+                  "fieldName": "failed",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "failed"
+                },
+                "color": {
+                  "fieldName": "pipeline_option",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "pipeline_option"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Failed records by rule"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "tb4",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "dq",
+                  "fields": [
+                    {
+                      "name": "timestamp",
+                      "expression": "`timestamp`"
+                    },
+                    {
+                      "name": "pipeline_option",
+                      "expression": "`pipeline_option`"
+                    },
+                    {
+                      "name": "table_name",
+                      "expression": "`table_name`"
+                    },
+                    {
+                      "name": "expectation",
+                      "expression": "`expectation`"
+                    },
+                    {
+                      "name": "passed_records",
+                      "expression": "`passed_records`"
+                    },
+                    {
+                      "name": "failed_records",
+                      "expression": "`failed_records`"
+                    },
+                    {
+                      "name": "pass_rate_pct",
+                      "expression": "`pass_rate_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "timestamp",
+                    "displayName": "timestamp"
+                  },
+                  {
+                    "fieldName": "pipeline_option",
+                    "displayName": "pipeline_option"
+                  },
+                  {
+                    "fieldName": "table_name",
+                    "displayName": "table_name"
+                  },
+                  {
+                    "fieldName": "expectation",
+                    "displayName": "expectation"
+                  },
+                  {
+                    "fieldName": "passed_records",
+                    "displayName": "passed_records"
+                  },
+                  {
+                    "fieldName": "failed_records",
+                    "displayName": "failed_records"
+                  },
+                  {
+                    "fieldName": "pass_rate_pct",
+                    "displayName": "pass_rate_pct"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Rule results per run"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "tb5",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "fresh",
+                  "fields": [
+                    {
+                      "name": "checked_at",
+                      "expression": "`checked_at`"
+                    },
+                    {
+                      "name": "source_name",
+                      "expression": "`source_name`"
+                    },
+                    {
+                      "name": "status",
+                      "expression": "`status`"
+                    },
+                    {
+                      "name": "last_file_arrival",
+                      "expression": "`last_file_arrival`"
+                    },
+                    {
+                      "name": "minutes_since_last",
+                      "expression": "`minutes_since_last`"
+                    },
+                    {
+                      "name": "sla_minutes",
+                      "expression": "`sla_minutes`"
+                    },
+                    {
+                      "name": "is_critical",
+                      "expression": "`is_critical`"
+                    },
+                    {
+                      "name": "job_run_id",
+                      "expression": "`job_run_id`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "checked_at",
+                    "displayName": "checked_at"
+                  },
+                  {
+                    "fieldName": "source_name",
+                    "displayName": "source_name"
+                  },
+                  {
+                    "fieldName": "status",
+                    "displayName": "status"
+                  },
+                  {
+                    "fieldName": "last_file_arrival",
+                    "displayName": "last_file_arrival"
+                  },
+                  {
+                    "fieldName": "minutes_since_last",
+                    "displayName": "minutes_since_last"
+                  },
+                  {
+                    "fieldName": "sla_minutes",
+                    "displayName": "sla_minutes"
+                  },
+                  {
+                    "fieldName": "is_critical",
+                    "displayName": "is_critical"
+                  },
+                  {
+                    "fieldName": "job_run_id",
+                    "displayName": "job_run_id"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Freshness gate log (which source is stale, and since when)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 16,
+            "width": 6,
+            "height": 6
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+# Native Lakeflow Spark Declarative Pipeline (SQL only).
+# ONE pipeline graph spans Bronze -> Silver -> Gold across three schemas; execution order is
+# inferred from the SQL (no manual DAG). Serverless = auto-scaling + incremental MV refresh.
+resources:
+  pipelines:
+    native:
+      name: "tjx-pov | SDP medallion [${bundle.target}]"
+      catalog: ${var.catalog}
+      schema: tjx_${bundle.target}_ops
+      serverless: true
+      channel: CURRENT
+      root_path: ../src
+      libraries:
+        - glob: {include: ../src/native/**}
+        - glob: {include: ../src/gold/**}
+      configuration:
+        # fail fast: a data-contract breach (expect_or_fail) is deterministic - retrying only burns compute
+        pipelines.numUpdateRetryAttempts: "0"
+        catalog: ${var.catalog}
+        landing_schema: tjx_${bundle.target}_landing
+        bronze_schema: tjx_${bundle.target}_bronze
+        silver_schema: tjx_${bundle.target}_silver
+        gold_schema: tjx_${bundle.target}_gold
+        ops_schema: tjx_${bundle.target}_ops
+        owner_team: ${var.owner_team}
+        custodian: ${var.custodian}
+      # Publish the pipeline event log as a Unity Catalog table -> Ops dashboard / ServiceNow (TC-1.4)
+      event_log:
+        catalog: ${var.catalog}
+        schema: tjx_${bundle.target}_ops
+        name: event_log_native
+      tags:
+        project: tjx_pov
+        build: native_sdp
+      notifications:
+        - email_recipients: ["${var.notification_email}"]
+          alerts: [on-update-failure, on-update-fatal-failure, on-flow-failure]
